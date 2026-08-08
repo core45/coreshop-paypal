@@ -54,7 +54,16 @@ class PayPalController extends Controller
     public function cancel(Request $request)
     {
         if ($request->has('token')) {
-            $order = Order::where('session_id', $request->token)->first();
+            // Unpaid, and actually a PayPal order. This is an unauthenticated GET whose
+            // only input is a session id, and PaymentFailed releases the order's stock
+            // reservation — so without these two guards anyone who learned a session id
+            // could free inventory another customer was holding, or fire a spurious
+            // failure for an order that had already settled through a different gateway.
+            $order = Order::query()
+                ->where('session_id', $request->token)
+                ->where('paid', false)
+                ->where('payment_gateway_name', 'PayPal')
+                ->first();
 
             if ($order) {
                 event(new PaymentFailed($order, 'PayPal', 'cancelled'));
@@ -64,8 +73,15 @@ class PayPalController extends Controller
         return redirect()->route('front.checkout.payment.failed');
     }
 
+    /**
+     * PayPal's IPN endpoint. Verifies nothing and decides nothing, so the request is
+     * NOT logged: it is unauthenticated and reachable by anyone, and
+     * `Log::info(..., $request->all())` let a caller write arbitrary keys and values
+     * into the application log. The success path is driven by capturePaymentOrder(),
+     * which is a server-to-server call, so nothing depends on this.
+     */
     public function notification(Request $request): void
     {
-        Log::info('PayPal notification', $request->all());
+        Log::info('PayPal notification received');
     }
 }
