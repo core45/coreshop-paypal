@@ -7,6 +7,7 @@ namespace Core45\PayPal\Http\Controllers;
 use App\Models\Order;
 use Core45\Payments\Actions\MarkOrderAsPaid;
 use Core45\Payments\Events\PaymentFailed;
+use Core45\Payments\Support\OrderReturnReference;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Log;
@@ -42,13 +43,13 @@ class PayPalController extends Controller
 
             alert()->success(__('Transaction successful'))->persistent('OK');
 
-            return redirect()->route('front.checkout.payment.success');
+            return redirect(OrderReturnReference::localizedRoute('front.checkout.payment.success', $order));
         }
 
         // Releasing the reservation is the core listener's job now.
         event(new PaymentFailed($order, 'PayPal', $response['status'] ?? null));
 
-        return redirect()->route('front.checkout.payment.failed');
+        return redirect(OrderReturnReference::localizedRoute('front.checkout.payment.failed', $order));
     }
 
     public function cancel(Request $request)
@@ -67,6 +68,8 @@ class PayPalController extends Controller
 
             if ($order) {
                 event(new PaymentFailed($order, 'PayPal', 'cancelled'));
+
+                return redirect(OrderReturnReference::localizedRoute('front.checkout.payment.failed', $order));
             }
         }
 
