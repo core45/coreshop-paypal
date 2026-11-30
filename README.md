@@ -55,17 +55,10 @@ this task.
      reservation, and redirects to `front.checkout.payment.failed`.
    - no matching order: logs a warning and redirects to `front.checkout.payment.failed`.
 4. Cancel: `paypal.payment.cancel` fires `PaymentFailed` (reason `cancelled`) only for an
-   order that matches the `token` query value on `orders.session_id`, is unpaid, and has
+   order whose `orders.payment_gateway_order_id` equals the `token` query value (PayPal
+   appends its own order id, which `processPayment()` stored there), is unpaid, and has
    `payment_gateway_name = 'PayPal'`. Any other request is redirected to
    `front.checkout.payment.failed` without side effects.
-
-   **Known limitation:** the order lookup uses `orders.session_id = token`, but
-   `PayPalPaymentMethod` stores the PayPal order id in `orders.payment_gateway_order_id`, and
-   `session_id` holds the checkout's own identifier (a UUID), not the PayPal token. A cancel
-   return therefore does not currently find the order, so `PaymentFailed` and the stock
-   reservation release do not run on cancel. The reservation is released later by whatever
-   expiry the host has (in the reference shop, the scheduled `ReleaseExpiredStockReservations`
-   job).
 
 There is no refund support in this package.
 

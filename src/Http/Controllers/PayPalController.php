@@ -55,13 +55,14 @@ class PayPalController extends Controller
     public function cancel(Request $request)
     {
         if ($request->has('token')) {
-            // Unpaid, and actually a PayPal order. This is an unauthenticated GET whose
-            // only input is a session id, and PaymentFailed releases the order's stock
-            // reservation — so without these two guards anyone who learned a session id
-            // could free inventory another customer was holding, or fire a spurious
-            // failure for an order that had already settled through a different gateway.
+            // PayPal appends its own order id as `token`; processPayment() stored it in
+            // payment_gateway_order_id. Unpaid, and actually a PayPal order: this is an
+            // unauthenticated GET, and PaymentFailed releases the order's stock reservation,
+            // so without these two guards anyone who learned the id could free inventory
+            // another customer was holding, or fire a spurious failure for an order that
+            // had already settled through a different gateway.
             $order = Order::query()
-                ->where('session_id', $request->token)
+                ->where('payment_gateway_order_id', $request->token)
                 ->where('paid', false)
                 ->where('payment_gateway_name', 'PayPal')
                 ->first();
