@@ -1,6 +1,6 @@
 # core45/coreshop-paypal
 
-PayPal payment gateway for Coreshop (payment method ID 6).
+PayPal payment gateway for Coreshop (payment method ID 6, `PaymentMethodId::PayPal`).
 
 International online payment gateway. Redirects the customer to PayPal for secure
 payment via `srmklive/paypal` v3, and marks the order paid via the shared
@@ -33,6 +33,69 @@ credentials land in, which mode reads which pair, and how the redirect URLs are 
 are verified from this package's code — dashboard requirements were not checked for
 this task.
 
+## How a payment flows
+
+1. `PayPalPaymentMethod::processPayment()` creates a PayPal order with `intent: CAPTURE`
+   (hard-coded; `PAYPAL_PAYMENT_ACTION` is only passed through to `srmklive/paypal`).
+   One purchase unit carries `currency_code` (the order's `currency_code`, else
+   `PAYPAL_CURRENCY`) and `value` = `orders.total / 100`, so the host must store
+   `total` in minor units. No line items or customer data are sent to PayPal.
+2. The PayPal order id is saved in `orders.payment_gateway_order_id`, the order's
+   `session_id` is stored in the session (`order_session_id`), and the customer is
+   redirected to PayPal's `approve` link. If PayPal returns no id or no approve link, or
+   an exception is thrown, the customer is sent to `paypal.payment.cancel` or to the
+   shared payment error handling (`handleError()` logs the failure).
+3. After approval PayPal sends the browser to `paypal.payment.success?token=...`. The
+   controller captures the order, finds the `Order` by `payment_gateway_order_id`, and:
+   - `COMPLETED`: runs `MarkOrderAsPaid` (gateway name `PayPal`, which also deducts
+     stock and sends the payment-received notification; it is idempotent, so a replayed
+     return does not double-deduct), flashes a success alert and redirects to
+     `front.checkout.payment.success`.
+   - any other status: fires `PaymentFailed`, whose core listener releases the stock
+     reservation, and redirects to `front.checkout.payment.failed`.
+   - no matching order: logs a warning and redirects to `front.checkout.payment.failed`.
+4. Cancel: `paypal.payment.cancel` fires `PaymentFailed` (reason `cancelled`) only for an
+   order that matches the `token` query value on `orders.session_id`, is unpaid, and has
+   `payment_gateway_name = 'PayPal'`. Any other request is redirected to
+   `front.checkout.payment.failed` without side effects.
+
+There is no refund support in this package.
+
+### Host duties
+
+- Named routes `front.checkout.payment.success` and `front.checkout.payment.failed`
+  (used with `OrderReturnReference::localizedRoute()` from payments-core).
+- An `App\Models\Order` model with `payment_gateway_order_id`, `session_id`, `paid`,
+  `payment_gateway_name`, `currency_code` and an integer minor-unit `total`.
+- The `alert()` helper (SweetAlert) used for the success flash.
+- `srmklive/paypal` v3 must be installed (config is the array in `config/paypal.php`).
+
+## Sandbox testing
+
+Set `PAYPAL_MODE=sandbox` with the sandbox pair and use PayPal sandbox buyer accounts.
+Return URLs are built with `route()`, so they use the host's `APP_URL`: a customer
+cannot return to `localhost` from PayPal's side unless the browser itself can reach it,
+which is normally fine for local testing because the redirect happens in the browser.
+Because confirmation depends on the browser returning, test the abandoned-tab case too.
+
+## Troubleshooting
+
+- Customer lands on the payment-failed page right after PayPal: check the log for
+  `PayPal: no order matches the captured payment` (capture succeeded but no order holds
+  that `payment_gateway_order_id`) or a non-`COMPLETED` capture status.
+- Redirected to cancel immediately: PayPal returned no id or approve link; check
+  credentials, `PAYPAL_MODE` and `PAYPAL_CURRENCY` (an unsupported currency is rejected
+  by PayPal).
+- Gateway missing from checkout: `PAYPAL_ENABLED` is false, or the host's
+  `config/payment-methods.php` sets `6 => ['active' => false]`.
+- Order stays unpaid after the customer paid: the browser never reached the success
+  route (see "What confirms a payment"); the host's scheduled cleanup must handle it.
+
+## Privacy
+
+Only the order total and currency leave the shop to PayPal; the customer's identity is
+collected by PayPal on its own pages. The notification route does not log request data.
+
 ## Installation
 
 ```bash
@@ -61,6 +124,11 @@ PAYPAL_NOTIFY_URL=
 PAYPAL_LOCALE=en_US
 PAYPAL_VALIDATE_SSL=true
 ```
+
+Defaults: `PAYPAL_ENABLED=false`, `PAYPAL_MODE=sandbox`, credentials empty,
+`PAYPAL_PAYMENT_ACTION=Sale`, `PAYPAL_CURRENCY=EUR`, `PAYPAL_NOTIFY_URL` empty,
+`PAYPAL_LOCALE=en_US`, `PAYPAL_VALIDATE_SSL=true`; `show_on_frontend` is `true` in
+the config file and has no env variable.
 
 ### What confirms a payment
 

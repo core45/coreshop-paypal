@@ -10,8 +10,7 @@ use Illuminate\Support\Facades\Route;
 | PayPal Routes
 |--------------------------------------------------------------------------
 |
-| URIs and route names are byte-identical to the ones the host previously
-| declared in routes/web.php, so nothing that already points at them breaks.
+| URIs and route names are fixed; hosts and PayPal return URLs point at them.
 |
 | Wrapped in the 'web' middleware group deliberately: loadRoutesFrom()
 | registers routes with no middleware at all, and these routes read the
